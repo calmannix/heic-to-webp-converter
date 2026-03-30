@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HEIC → WebP Converter</title>
+
+  <!-- Pinned CDN dependencies -->
+  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f5f5f7;
+      color: #1d1d1f;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+    }
+
+    .subtitle {
+      color: #86868b;
+      font-size: 0.875rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 640px;
+    }
+
+    /* Drop zone */
+    .drop-zone {
+      border: 2px dashed #c7c7cc;
+      border-radius: 12px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: #fff;
+    }
+
+    .drop-zone.drag-over {
+      border-color: #0071e3;
+      background: #f0f5ff;
+    }
+
+    .drop-zone-icon {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+      display: block;
+    }
+
+    .drop-zone-text {
+      font-size: 0.95rem;
+      color: #555;
+    }
+
+    .drop-zone-hint {
+      font-size: 0.8rem;
+      color: #999;
+      margin-top: 0.35rem;
+    }
+
+    /* Hidden file input */
+    #file-input { display: none; }
+
+    /* Quality slider */
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      background: #fff;
+      border-radius: 10px;
+    }
+
+    .controls label {
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    input[type="range"] {
+      width: 140px;
+      accent-color: #0071e3;
+    }
+
+    .quality-value {
+      font-size: 0.875rem;
+      font-weight: 600;
+      min-width: 1.75rem;
+      text-align: right;
+    }
+
+    /* File list */
+    .file-list {
+      margin-top: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      background: #fff;
+      border-radius: 10px;
+      padding: 0.6rem 0.85rem;
+    }
+
+    .file-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #e5e5ea;
+      flex-shrink: 0;
+    }
+
+    .file-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .file-name {
+      font-size: 0.85rem;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-size {
+      font-size: 0.75rem;
+      color: #86868b;
+    }
+
+    .file-status {
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    .status-waiting  { background: #f2f2f7; color: #86868b; }
+    .status-converting { background: #fff3cd; color: #856404; }
+    .status-done    { background: #d4edda; color: #155724; }
+    .status-error   { background: #f8d7da; color: #721c24; }
+
+    /* Buttons */
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+
+    button {
+      padding: 0.6rem 1.25rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: #0071e3;
+      color: #fff;
+      flex: 1;
+    }
+
+    .btn-primary:hover:not(:disabled) { opacity: 0.85; }
+
+    .btn-secondary {
+      background: #e5e5ea;
+      color: #1d1d1f;
+    }
+
+    .btn-secondary:hover:not(:disabled) { opacity: 0.75; }
+
+    /* Error banner */
+    .error-banner {
+      margin-top: 0.75rem;
+      padding: 0.6rem 0.85rem;
+      background: #fff3cd;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      color: #856404;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>HEIC → WebP</h1>
+  <p class="subtitle">Convert up to 10 images, max 20 MB each</p>
+
+  <div class="container">
+    <!-- Drop zone -->
+    <div class="drop-zone" id="drop-zone">
+      <span class="drop-zone-icon">📁</span>
+      <p class="drop-zone-text">Drop HEIC files here or click to browse</p>
+      <p class="drop-zone-hint">.heic files only · max 10 files · 20 MB limit per file</p>
+    </div>
+    <input type="file" id="file-input" accept=".heic,.HEIC" multiple>
+
+    <!-- Quality control -->
+    <div class="controls">
+      <label for="quality-slider">WebP Quality</label>
+      <div class="slider-group">
+        <input type="range" id="quality-slider" min="75" max="90" value="80">
+        <span class="quality-value" id="quality-value">80</span>
+      </div>
+    </div>
+
+    <!-- Validation errors -->
+    <div class="error-banner" id="error-banner"></div>
+
+    <!-- File list -->
+    <div class="file-list" id="file-list"></div>
+
+    <!-- Action buttons -->
+    <div class="actions" id="actions" style="display:none;">
+      <button class="btn-primary" id="btn-convert" disabled>Convert</button>
+      <button class="btn-primary" id="btn-download" disabled>Download</button>
+      <button class="btn-secondary" id="btn-clear">Clear All</button>
+    </div>
+  </div>
+
+  <script>
+    // -- CDN dependency check --
+    if (typeof heic2any === 'undefined' || typeof JSZip === 'undefined') {
+      document.getElementById('drop-zone').style.pointerEvents = 'none';
+      document.getElementById('drop-zone').style.opacity = '0.5';
+      document.getElementById('drop-zone').innerHTML =
+        '<p style="color:#721c24;font-weight:500;">Failed to load dependencies. Check your internet connection and refresh.</p>';
+    }
+
+    const MAX_FILES = 10;
+    const MAX_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
+
+    // State
+    let selectedFiles = [];   // { file, status, webpBlob, thumbUrl }
+    let isConverting = false;
+
+    // DOM refs
+    const dropZone      = document.getElementById('drop-zone');
+    const fileInput      = document.getElementById('file-input');
+    const qualitySlider  = document.getElementById('quality-slider');
+    const qualityValue   = document.getElementById('quality-value');
+    const fileListEl     = document.getElementById('file-list');
+    const actionsEl      = document.getElementById('actions');
+    const btnConvert     = document.getElementById('btn-convert');
+    const btnDownload    = document.getElementById('btn-download');
+    const btnClear       = document.getElementById('btn-clear');
+    const errorBanner    = document.getElementById('error-banner');
+
+    // -- Text escaping (prevent XSS from filenames) --
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // -- Quality slider --
+    qualitySlider.addEventListener('input', () => {
+      qualityValue.textContent = qualitySlider.value;
+    });
+
+    // -- Drop zone interactions --
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('drag-over');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      handleFiles(e.dataTransfer.files);
+    });
+
+    fileInput.addEventListener('change', () => {
+      handleFiles(fileInput.files);
+      fileInput.value = ''; // allow re-selecting same files
+    });
+
+    // -- Lock/unlock UI during conversion --
+    function setUILocked(locked) {
+      dropZone.style.pointerEvents = locked ? 'none' : 'auto';
+      dropZone.style.opacity = locked ? '0.5' : '1';
+      fileInput.disabled = locked;
+      btnClear.disabled = locked;
+    }
+
+    // -- File validation and ingestion --
+    function handleFiles(fileListRaw) {
+      if (isConverting) return; // block new files during conversion
+      hideError();
+      const newFiles = Array.from(fileListRaw);
+      const errors = [];
+
+      for (const file of newFiles) {
+        // Check extension (heic2any needs HEIC data regardless of mime)
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (ext !== 'heic') {
+          errors.push(`${file.name}: not a .heic file`);
+          continue;
+        }
+
+        if (file.size > MAX_SIZE_BYTES) {
+          errors.push(`${file.name}: exceeds 20 MB (${formatSize(file.size)})`);
+          continue;
+        }
+
+        if (selectedFiles.length >= MAX_FILES) {
+          errors.push(`Max ${MAX_FILES} files — skipped ${file.name}`);
+          continue;
+        }
+
+        selectedFiles.push({
+          file,
+          status: 'waiting', // waiting | converting | done | error
+          webpBlob: null,
+          thumbUrl: null,
+          errorMsg: null,
+        });
+      }
+
+      if (errors.length) showError(errors.map(escapeHtml).join('<br>'));
+      renderFileList();
+    }
+
+    // -- Render the file list --
+    function renderFileList() {
+      actionsEl.style.display = selectedFiles.length ? 'flex' : 'none';
+
+      const hasConvertable = selectedFiles.some(f => f.status === 'waiting');
+      btnConvert.disabled = isConverting || !hasConvertable;
+      btnConvert.textContent = isConverting ? 'Converting...' : 'Convert';
+
+      const anyDone = selectedFiles.some(f => f.status === 'done');
+      btnDownload.disabled = !anyDone || isConverting;
+
+      fileListEl.innerHTML = selectedFiles.map((entry, i) => {
+        const thumbSrc = entry.thumbUrl || '';
+        const thumbStyle = thumbSrc ? '' : 'style="display:flex;align-items:center;justify-content:center;font-size:1.2rem;"';
+        const thumbContent = thumbSrc
+          ? `<img class="file-thumb" src="${thumbSrc}" alt="">`
+          : `<div class="file-thumb" ${thumbStyle}>🖼</div>`;
+
+        const statusLabel = {
+          waiting: 'Waiting',
+          converting: 'Converting…',
+          done: 'Done',
+          error: 'Failed',
+        }[entry.status];
+
+        const statusClass = `status-${entry.status}`;
+        const title = entry.errorMsg ? `title="${escapeHtml(entry.errorMsg)}"` : '';
+
+        return `
+          <div class="file-item">
+            ${thumbContent}
+            <div class="file-info">
+              <div class="file-name">${escapeHtml(entry.file.name)}</div>
+              <div class="file-size">${formatSize(entry.file.size)}</div>
+            </div>
+            <span class="file-status ${statusClass}" ${title}>${statusLabel}</span>
+          </div>`;
+      }).join('');
+    }
+
+    // -- Conversion engine (sequential) --
+    btnConvert.addEventListener('click', startConversion);
+
+    async function startConversion() {
+      isConverting = true;
+      setUILocked(true);
+      btnConvert.disabled = true;
+      btnDownload.disabled = true;
+      const quality = parseInt(qualitySlider.value, 10) / 100;
+
+      for (const entry of selectedFiles) {
+        if (entry.status === 'done') continue; // skip already converted
+
+        entry.status = 'converting';
+        renderFileList();
+
+        try {
+          // Decode HEIC -> intermediate PNG blob (may return array for multi-frame HEIC)
+          let pngResult = await heic2any({
+            blob: entry.file,
+            toType: 'image/png',
+          });
+          const pngBlob = Array.isArray(pngResult) ? pngResult[0] : pngResult;
+
+          // Create an image from the PNG blob for canvas rendering
+          const img = await blobToImage(pngBlob);
+
+          // Generate a small thumbnail for the UI
+          entry.thumbUrl = createThumbnail(img, 80);
+
+          // Encode to WebP via canvas at target quality
+          const webpBlob = await imageToWebP(img, quality);
+          entry.webpBlob = webpBlob;
+          entry.status = 'done';
+        } catch (err) {
+          console.error(`Failed to convert ${entry.file.name}:`, err);
+          entry.status = 'error';
+          entry.errorMsg = err.message || 'Conversion failed';
+        }
+
+        renderFileList();
+      }
+
+      isConverting = false;
+      setUILocked(false);
+      renderFileList();
+    }
+
+    // Load a blob into an HTMLImageElement
+    function blobToImage(blob) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('Failed to decode image'));
+        };
+        img.src = url;
+      });
+    }
+
+    // Create a small thumbnail data URL for preview
+    function createThumbnail(img, size) {
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(size / img.width, size / img.height);
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.6);
+    }
+
+    // Encode an HTMLImageElement to WebP blob at given quality (0-1)
+    function imageToWebP(img, quality) {
+      return new Promise((resolve, reject) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('WebP encoding failed'));
+          },
+          'image/webp',
+          quality
+        );
+      });
+    }
+
+    // -- Download --
+    btnDownload.addEventListener('click', downloadResults);
+
+    async function downloadResults() {
+      const converted = selectedFiles.filter(f => f.status === 'done');
+      if (converted.length === 0) return;
+
+      if (converted.length === 1) {
+        // Single file: direct download
+        const entry = converted[0];
+        const webpName = entry.file.name.replace(/\.heic$/i, '.webp');
+        triggerDownload(entry.webpBlob, webpName);
+      } else {
+        // Multiple files: zip them
+        const zip = new JSZip();
+        for (const entry of converted) {
+          const webpName = entry.file.name.replace(/\.heic$/i, '.webp');
+          zip.file(webpName, entry.webpBlob);
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        triggerDownload(zipBlob, 'converted-images.zip');
+      }
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // -- Clear / Reset --
+    btnClear.addEventListener('click', () => {
+      selectedFiles = [];
+      hideError();
+      renderFileList();
+    });
+
+    // -- Helpers --
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function showError(html) {
+      errorBanner.innerHTML = html;
+      errorBanner.style.display = 'block';
+    }
+
+    function hideError() {
+      errorBanner.style.display = 'none';
+      errorBanner.innerHTML = '';
+    }
+  </script>
+</body>
+</html>
